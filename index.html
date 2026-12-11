@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-Hans">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+        <meta name="color-scheme" content="dark" />
+        <meta name="theme-color" content="#1b1330" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta
+            name="description"
+            content="Open-source HTML5 Canvas roguelite inspired by Vampire Survivors. Zero dependencies, plays in any modern browser."
+        />
+        <title>幸存者 — HTML5 Roguelite</title>
+
+        <!-- Canonical + favicon (SVG keeps the bundle dependency-free) -->
+        <link rel="canonical" href="https://ricardo-foundry.github.io/canvas-vampire-survivors/" />
+        <link rel="icon" type="image/svg+xml" href="./docs/hero.svg" />
+        <link rel="manifest" href="./manifest.json" />
+
+        <!-- Open Graph / social share -->
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content="Survivor — Open Source Roguelite" />
+        <meta
+            property="og:description"
+            content="A zero-dependency HTML5 Canvas roguelite. Clone, play, hack."
+        />
+        <meta property="og:image" content="./docs/og-card.svg" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta
+            property="og:url"
+            content="https://ricardo-foundry.github.io/canvas-vampire-survivors/"
+        />
+
+        <!-- Twitter card -->
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Survivor — Open Source Roguelite" />
+        <meta
+            name="twitter:description"
+            content="A zero-dependency HTML5 Canvas roguelite. Clone, play, hack."
+        />
+        <meta name="twitter:image" content="./docs/og-card.svg" />
+
+        <link rel="stylesheet" href="./styles.css" />
+    </head>
+    <body>
+        <div id="gameContainer" aria-label="Survivor game">
+            <canvas
+                id="gameCanvas"
+                width="1200"
+                height="800"
+                tabindex="0"
+                aria-label="Game canvas"
+            ></canvas>
+
+            <div id="ui" role="presentation">
+                <div id="topLeft" class="hud">
+                    <div><span data-i18n="level">等级</span>: <span id="level">1</span></div>
+                    <div class="bar-label" data-i18n="xp">经验</div>
+                    <div class="exp-bar">
+                        <div class="exp-fill" id="expBar" style="width: 0%"></div>
+                    </div>
+                    <div class="bar-label">
+                        <span data-i18n="time">时间</span>: <span id="time">00:00</span>
+                    </div>
+                    <div id="waveLabel" class="hud-sub"></div>
+                    <div id="highScore" class="hud-sub"></div>
+                </div>
+
+                <div id="topRight" class="hud">
+                    <div><span data-i18n="kills">击杀</span>: <span id="kills">0</span></div>
+                    <div id="fpsCounter" class="hud-sub" style="display: none">0 fps</div>
+                    <button id="btnPause" class="icon-btn" aria-label="Pause">⏸</button>
+                </div>
+
+                <div id="bottomLeft" class="hud">
+                    <div>
+                        <span data-i18n="hp">生命</span>: <span id="hp">100</span>/<span id="maxHp"
+                            >100</span
+                        >
+                    </div>
+                    <div class="hp-bar">
+                        <div class="hp-fill" id="hpBar" style="width: 100%"></div>
+                    </div>
+                    <div class="chip-row" id="passiveIcons" role="list" aria-label="Passives"></div>
+                </div>
+
+                <div
+                    class="chip-row weapon-icons"
+                    id="weaponIcons"
+                    role="list"
+                    aria-label="Weapons"
+                ></div>
+
+                <div id="bossHud" class="boss-hud" style="display: none">
+                    <div id="bossHudName" class="boss-hud-name"></div>
+                    <div class="boss-hud-bar"><div id="bossHudFill" class="boss-hud-fill"></div></div>
+                </div>
+
+                <div id="bossBanner" class="boss-banner" aria-live="polite"></div>
+
+                <div
+                    id="achievementToasts"
+                    class="ach-toast-host"
+                    aria-live="polite"
+                    aria-atomic="false"
+                ></div>
+
+                <!--
+                    Visually-hidden live region. All gameplay events with
+                    meaningful accessibility signal (boss incoming, level-up,
+                    achievement unlock, boss defeated) are mirrored into this
+                    paragraph so screen readers announce them. See
+                    docs/ACCESSIBILITY.md for the full list.
+                -->
+                <p
+                    id="a11yLiveRegion"
+                    class="sr-only"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                ></p>
+            </div>
+
+            <!-- Virtual joystick (touch only) -->
+            <div id="joystickBase" class="joystick" aria-hidden="true">
+                <div id="joystickKnob" class="joystick-knob"></div>
+            </div>
+
+            <!-- iter-14: special-skill button (touch only). Bottom-right counterpart
+                 to the joystick on mobile. Opens the pause menu by default until
+                 per-build skills are wired in. -->
+            <button
+                id="specialSkillBtn"
+                class="special-skill-btn"
+                aria-label="Special skill"
+                aria-hidden="true"
+            >
+                ✦
+            </button>
+
+            <!-- iter-14: PWA install prompt. Shown once on first load on a browser
+                 that fires `beforeinstallprompt`; dismissed forever once the user
+                 acts on it. -->
+            <div
+                id="pwaInstallPrompt"
+                class="pwa-install-prompt"
+                role="dialog"
+                aria-live="polite"
+                style="display: none"
+            >
+                <span>Install Survivor as an app for full-screen play.</span>
+                <button id="pwaInstallBtn" class="btn primary">Install</button>
+                <button id="pwaInstallDismiss" class="btn">Not now</button>
+            </div>
+
+            <!-- Menus -->
+            <div
+                id="startScreen"
+                class="overlay"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="startTitle"
+            >
+                <div class="overlay-card">
+                    <h1 id="startTitle" data-i18n="title">幸存者</h1>
+                    <div class="subtitle" data-i18n="subtitle">
+                        吸血鬼幸存者风格 Roguelite
+                    </div>
+                    <div class="instructions">
+                        <div><strong data-i18n="howToPlay">玩法</strong></div>
+                        <div>• <span data-i18n="move">WASD / 方向键 移动</span></div>
+                        <div>
+                            • <span data-i18n="autoAttack">武器自动攻击附近敌人</span>
+                        </div>
+                        <div>• <span data-i18n="pauseHint">Esc / P 暂停游戏</span></div>
+                        <div>• <span data-i18n="survive">尽可能存活更久！</span></div>
+                    </div>
+                    <div id="buildModePicker" class="build-mode-picker"></div>
+                    <div class="btn-row">
+                        <button id="btnStart" class="btn primary" data-i18n="start">
+                            开始游戏
+                        </button>
+                        <button
+                            id="btnStage"
+                            class="btn ghost"
+                            data-i18n="stage"
+                            aria-describedby="btnStageChip"
+                        >
+                            关卡 <span id="btnStageChip" class="stage-chip">🌲 低语森林</span>
+                        </button>
+                        <button id="btnDaily" class="btn ghost" data-i18n="dailyChallenge">
+                            今日挑战
+                        </button>
+                        <button id="btnViewStreak" class="btn ghost" data-i18n="viewStreak">
+                            查看连胜
+                        </button>
+                        <button id="btnSpeedrun" class="btn ghost" data-i18n="speedrun">
+                            速通
+                        </button>
+                        <button id="btnLeaderboard" class="btn ghost" data-i18n="leaderboard">
+                            排行榜
+                        </button>
+                        <button id="btnSettings" class="btn ghost" data-i18n="settings">
+                            设置
+                        </button>
+                        <button id="btnAchievements" class="btn ghost" data-i18n="viewAchievements">
+                            查看成就
+                        </button>
+                        <button id="btnHowTo" class="btn ghost" data-i18n="howToPlayBtn">
+                            玩法说明
+                        </button>
+                        <button id="btnTutorial" class="btn ghost" data-i18n="tryTutorial">
+                            开始教学
+                        </button>
+                        <button id="btnReplay" class="btn ghost" data-i18n="replayLastRun">
+                            重播上一局
+                        </button>
+                    </div>
+                    <div class="hotkey-hint" aria-hidden="true">
+                        <span data-i18n="hotkeyHint"
+                            >提示：P/Esc 暂停 · M 静音 · H 帮助</span
+                        >
+                    </div>
+                </div>
+            </div>
+
+            <div id="achievementsScreen" class="overlay" style="display: none"></div>
+            <div id="leaderboardScreen" class="overlay" style="display: none"></div>
+            <div id="stagePickerScreen" class="overlay" style="display: none"></div>
+            <div id="streakScreen" class="overlay" style="display: none"></div>
+            <div id="helpScreen" class="overlay" style="display: none"></div>
+            <div id="howToPlayScreen" class="overlay" style="display: none"></div>
+
+            <div
+                id="levelUpMenu"
+                class="overlay"
+                style="display: none"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="levelUpTitle"
+            >
+                <div class="overlay-card levelup">
+                    <h2 id="levelUpTitle" data-i18n="chooseUpgrade">选择一个升级</h2>
+                    <div id="upgradeOptions" role="menu"></div>
+                </div>
+            </div>
+
+            <div
+                id="pauseMenu"
+                class="overlay"
+                style="display: none"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="pauseTitle"
+            >
+                <div class="overlay-card">
+                    <h2 id="pauseTitle" data-i18n="paused">已暂停</h2>
+                    <div class="btn-row vertical">
+                        <button id="btnResume" class="btn primary" data-i18n="resume">
+                            继续游戏
+                        </button>
+                        <button id="btnQuit" class="btn ghost" data-i18n="quit">
+                            退出到菜单
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div
+                id="gameOver"
+                class="overlay"
+                style="display: none"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="gameOverTitle"
+            >
+                <div class="overlay-card gameover">
+                    <h1 id="gameOverTitle" data-i18n="gameover">你死了</h1>
+                    <div class="stats">
+                        <div>
+                            <span data-i18n="finalTime">存活时间</span>:
+                            <span id="finalTime">00:00</span>
+                        </div>
+                        <div>
+                            <span data-i18n="finalKills">击杀</span>:
+                            <span id="finalKills">0</span>
+                        </div>
+                        <div>
+                            <span data-i18n="finalLevel">等级</span>:
+                            <span id="finalLevel">1</span>
+                        </div>
+                    </div>
+                    <details class="hs-details">
+                        <summary data-i18n="highScores">高分榜</summary>
+                        <div id="highScoreList" class="hs-list"></div>
+                    </details>
+                    <div class="btn-row">
+                        <button id="btnRetry" class="btn primary" data-i18n="retry">再来一局</button>
+                        <button id="btnMenu" class="btn ghost" data-i18n="mainMenu">
+                            返回菜单
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="settingsMenu" class="overlay" style="display: none"></div>
+        </div>
+
+        <script type="module">
+            import { boot } from './src/main.js';
+            const game = boot();
+            // Pause button (UI click) mirrors Esc.
+            document
+                .getElementById('btnPause')
+                ?.addEventListener('click', () => game.togglePause());
+        </script>
+
+        <!-- Optional offline support. SW registration is a no-op on file:// -->
+        <script>
+            if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+                window.addEventListener('load', () => {
+                    navigator.serviceWorker
+                        .register('./service-worker.js')
+                        .catch((err) => console.warn('[sw] registration failed', err));
+                });
+            }
+        </script>
+    </body>
+</html>
